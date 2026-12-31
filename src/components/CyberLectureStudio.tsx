@@ -283,11 +283,15 @@ export function CyberLectureStudio({
 
       {/* Main Split Workspace */}
       <div className="flex-1 min-h-0 flex flex-col lg:flex-row gap-3 overflow-hidden">
-        {/* 3D Viewport Bento Card */}
+        {/* 3D Viewport Bento Card (Auto-collapses on mobile when reading Notes!) */}
         <section
-          className={`bento-card rounded-3xl overflow-hidden flex flex-col transition-all ${
-            mobileExpanded ? 'h-[66dvh] lg:h-full' : 'h-[42dvh] sm:h-[46dvh] lg:h-full'
-          } lg:flex-1 shrink-0 lg:shrink`}
+          className={`bento-card rounded-3xl overflow-hidden flex-col transition-all ${
+            panelTab === 'notes'
+              ? 'hidden lg:flex lg:h-full lg:flex-1'
+              : mobileExpanded
+              ? 'flex h-[66dvh] lg:h-full lg:flex-1'
+              : 'flex h-[42dvh] sm:h-[46dvh] lg:h-full lg:flex-1'
+          } shrink-0 lg:shrink`}
         >
           <ThreeViewport
             sceneKey={`cyber-lec-${lecture.id}`}
@@ -368,7 +372,10 @@ export function CyberLectureStudio({
               </button>
               <button
                 type="button"
-                onClick={() => setPanelTab('notes')}
+                onClick={() => {
+                  setMobileExpanded(false);
+                  setPanelTab('notes');
+                }}
                 className={`h-8 rounded-lg flex items-center justify-center gap-1.5 text-[12px] font-semibold cursor-pointer transition-colors ${
                   panelTab === 'notes' ? 'bg-[var(--surface-card)] shadow-xs text-[var(--text-primary)]' : 'text-[var(--text-muted)]'
                 }`}
@@ -695,14 +702,55 @@ export function CyberLectureStudio({
                 )}
               </>
             ) : (
-              <div className="space-y-2.5">
+              <div className="space-y-2.5 pb-4">
+                <button
+                  type="button"
+                  onClick={() => setPanelTab('controls')}
+                  className="lg:hidden w-full h-9 rounded-full border border-[var(--border)] bg-[var(--surface)] text-[12px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Sliders className="w-3.5 h-3.5" />
+                  العودة لعرض الـ 3D والتحكم التفاعلي
+                </button>
                 <p className="text-[12.5px] leading-relaxed text-[var(--text-muted)]">{lecture.summary}</p>
-                {lecture.keyTakeaways.map((pt, i) => (
-                  <div key={i} className="bento-subcard rounded-2xl p-3 text-[12px] leading-relaxed flex gap-2">
-                    <span className="font-mono-num font-bold text-[var(--pastel-sky-accent)] shrink-0">
-                      0{i + 1}
-                    </span>
-                    <span>{pt}</span>
+                <div
+                  style={{
+                    backgroundColor: 'var(--pastel-peach)',
+                    color: 'var(--pastel-peach-accent)',
+                    borderColor: 'var(--pastel-peach-border)',
+                  }}
+                  className="rounded-2xl p-3.5 border text-[12px] leading-relaxed"
+                >
+                  <b className="block mb-1">تنبيه مهم للامتحان:</b>
+                  {lecture.examTrap}
+                </div>
+                {lecture.sections.map((sec, i) => (
+                  <div key={i} className="bento-subcard rounded-2xl p-3.5 space-y-1.5">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <h3 className="text-[13px] font-bold text-[var(--text-primary)]">{sec.titleAr}</h3>
+                      <span
+                        style={{ color: 'var(--pastel-sky-accent)' }}
+                        className="text-[10.5px] font-mono-num font-semibold shrink-0"
+                      >
+                        {sec.termEn}
+                      </span>
+                    </div>
+                    <ul className="space-y-1 text-[12px] text-[var(--text-muted)] leading-relaxed list-disc pr-4">
+                      {sec.bullets.map((b, bi) => (
+                        <li key={bi}>{b}</li>
+                      ))}
+                    </ul>
+                    {sec.formula && (
+                      <div
+                        style={{
+                          backgroundColor: 'var(--pastel-sky)',
+                          color: 'var(--pastel-sky-accent)',
+                          borderColor: 'var(--pastel-sky-border)',
+                        }}
+                        className="mt-2 px-3 py-1.5 rounded-xl border text-[11px] font-mono-num text-center font-semibold"
+                      >
+                        {sec.formula}
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>

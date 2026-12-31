@@ -50,6 +50,56 @@ export function modPow(base: number, exp: number, mod: number): number {
   return Number(result);
 }
 
+export interface ModPowStepsResult {
+  base: number;
+  exp: number;
+  mod: number;
+  binary: string;
+  powers: { pow: number; bit: '0' | '1'; val: number }[];
+  productExpr: string;
+  result: number;
+}
+
+/**
+ * Exact hand-calculation binary square-and-multiply trace for g^e mod p.
+ * Example: 5^6 mod 23 => binary 110 => 5^1=5, 5^2=2, 5^4=4 => 4*2 mod 23 = 8.
+ */
+export function modPowSteps(base: number, exp: number, mod: number): ModPowStepsResult {
+  const m = Math.max(1, Math.floor(mod));
+  const e = Math.max(0, Math.floor(exp));
+  const b = ((Math.floor(base) % m) + m) % m;
+  if (m === 1) {
+    return { base: b, exp: e, mod: m, binary: e.toString(2), powers: [], productExpr: '0', result: 0 };
+  }
+  const binary = e.toString(2);
+  const powers: { pow: number; bit: '0' | '1'; val: number }[] = [];
+  const chosen: string[] = [];
+  let cur = b;
+  let rem = e;
+  let pow = 1;
+  let acc = 1;
+  while (rem > 0) {
+    const bit: '0' | '1' = (rem & 1) === 1 ? '1' : '0';
+    powers.push({ pow, bit, val: cur });
+    if (bit === '1') {
+      chosen.push(`${cur}`);
+      acc = (acc * cur) % m;
+    }
+    rem = Math.floor(rem / 2);
+    pow *= 2;
+    cur = (cur * cur) % m;
+  }
+  return {
+    base: Math.floor(base),
+    exp: e,
+    mod: m,
+    binary,
+    powers,
+    productExpr: chosen.length > 0 ? `(${chosen.join(' × ')}) mod ${m}` : `1 mod ${m}`,
+    result: acc,
+  };
+}
+
 export interface DiffieHellmanResult {
   p: number;
   g: number;

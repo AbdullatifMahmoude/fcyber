@@ -15,11 +15,13 @@ import {
   evaluateSqliInput,
   evaluateZpfPacket,
   generateSaltHex,
+  modPowSteps,
   sha256Hex,
   simpleHmacHex,
   solveDiffieHellman,
   type CloudModel,
   type FirewallZone,
+  type ModPowStepsResult,
   type ZpfAction,
 } from '../math/cyberSim';
 
@@ -94,6 +96,17 @@ function DhLab() {
   const [b, setB] = useState(15);
 
   const res = useMemo(() => solveDiffieHellman(p, g, a, b), [p, g, a, b]);
+  const traceA = useMemo(() => modPowSteps(res.g, res.a, res.p), [res.g, res.a, res.p]);
+  const traceB = useMemo(() => modPowSteps(res.g, res.b, res.p), [res.g, res.b, res.p]);
+  const traceSA = useMemo(() => modPowSteps(res.B, res.a, res.p), [res.B, res.a, res.p]);
+  const traceSB = useMemo(() => modPowSteps(res.A, res.b, res.p), [res.A, res.b, res.p]);
+
+  const fmtTrace = (t: ModPowStepsResult) => {
+    const terms = t.powers
+      .map((pw) => `${t.base}^${pw.pow}≡${pw.val}${pw.bit === '1' ? '✓' : ''}`)
+      .join(' ، ');
+    return `الأس ${t.exp} بالثنائي = (${t.binary})₂ | القوى (mod ${t.mod}): ${terms} | نضرب القوى ذات البت 1: ${t.productExpr} = ${t.result}`;
+  };
 
   return (
     <div className="grid md:grid-cols-2 gap-4">
@@ -143,6 +156,36 @@ function DhLab() {
           ))}
         </div>
       </div>
+
+      <CyberStepsCard
+        title="خطوات الحل اليدوي بالتربيع والضرب المتكرر (Square-and-Multiply — Lec 4)"
+        steps={[
+          {
+            label: `1) اختيار القيم العامة (Public): p = ${res.p}${res.pIsPrime ? ' (أولي ✓)' : ' (تحذير: ليس أوليًا ✗)'} ، g = ${res.g}`,
+            detail: `الطرفان يتفقان علنًا على p و g، بينما يحتفظ كل طرف بأسه السري: a = ${res.a} (عند Alice) و b = ${res.b} (عند Bob).`,
+          },
+          {
+            label: `2) حساب مفتاح Alice العام: A = g^a mod p = ${res.g}^${res.a} mod ${res.p} = ${res.A}`,
+            detail: fmtTrace(traceA),
+          },
+          {
+            label: `3) حساب مفتاح Bob العام: B = g^b mod p = ${res.g}^${res.b} mod ${res.p} = ${res.B}`,
+            detail: fmtTrace(traceB),
+          },
+          {
+            label: `4) السر المشترك عند Alice: S = B^a mod p = ${res.B}^${res.a} mod ${res.p} = ${res.sharedAlice}`,
+            detail: fmtTrace(traceSA),
+          },
+          {
+            label: `5) السر المشترك عند Bob: S = A^b mod p = ${res.A}^${res.b} mod ${res.p} = ${res.sharedBob}`,
+            detail: fmtTrace(traceSB),
+          },
+          {
+            label: '6) لماذا يعجز المتنصت (Eve)؟ — Discrete Logarithm Problem',
+            detail: `Eve ترى القيم العلنية الأربعة فقط (p=${res.p}, g=${res.g}, A=${res.A}, B=${res.B}). استرجاع a أو b يتطلب حل اللوغاريتم المتقطع، وهو صعب حسابيًا عند استخدام Group 14 (2048-bit) فأعلى. تنبيه: DH وحده عرضة لهجوم MITM ما لم يُوثّق بشهادات/توقيع رقمي.`,
+          },
+        ]}
+      />
     </div>
   );
 }
@@ -230,6 +273,30 @@ function SyslogLab() {
           ))}
         </div>
       </div>
+
+      <CyberStepsCard
+        title="خطوات ترميز وفك ترميز Syslog PRI وصيغة الحزمة (RFC 3164 — UDP 514)"
+        steps={[
+          {
+            label: `1) الترميز الأمامي (Encode): PRI = (Facility × 8) + Severity`,
+            detail: `Facility = ${facility} (${SYSLOG_FACILITIES.find((f) => f.code === facility)?.name ?? 'sys'}) × 8 = ${facility * 8} ، ثم نجمع Severity = ${severity} (${SYSLOG_SEVERITIES[severity]?.name ?? ''}) ⇒ ${facility * 8} + ${severity} = ${pri} ويكتب <${pri}>.`,
+          },
+          {
+            label: '2) بنية رسالة Syslog القياسية',
+            detail: `تنقسم الرسالة إلى 3 أجزاء: PRI (<${pri}>) + HEADER (الطابع الزمني واسم الجهاز) + MSG (الوسم ونص الحدث). تُرسل عبر UDP المنفذ 514 ويجب ألا يتجاوز حجمها 1024 بايت (< 1KB).`,
+          },
+          {
+            label: `3) الفك العكسي (Decode) للقيمة ${decodeInput}`,
+            detail: decoded.valid
+              ? `بقسمة ${decodeInput} ÷ 8 نحصل على خارج القسمة Q = floor(${decodeInput}/8) = ${decoded.facility} (Facility) والباقي R = ${decodeInput} mod 8 = ${decoded.severity} (Severity: ${SYSLOG_SEVERITIES[decoded.severity]?.name}). التحقق: (${decoded.facility} × 8) + ${decoded.severity} = ${decoded.facility * 8 + decoded.severity} ✓`
+              : `القيمة ${decodeInput} خارج المجال المسموح (0 إلى 191 لأن Facility من 0..23 و Severity من 0..7).`,
+          },
+          {
+            label: '4) قاعدة الامتحان في ترتيب الخطورة',
+            detail: 'كلما صغر رقم Severity زادت خطورة الحدث: 0 = Emergency (الأخطر)، 1 = Alert، 2 = Critical، 3 = Error، 4 = Warning، 5 = Notice، 6 = Informational، 7 = Debug.',
+          },
+        ]}
+      />
     </div>
   );
 }
@@ -336,6 +403,37 @@ function ChmodNtfsLab() {
           <span>{ntfs.explainAr}</span>
         </div>
       </div>
+
+      <CyberStepsCard
+        title="خطوات حساب chmod وقواعد وراثة صلاحيات NTFS"
+        steps={[
+          {
+            label: `1) تحويل البتات إلى الرقم الثماني (Octal): chmod ${chmod.octal}`,
+            detail: [
+              { n: 'Owner (u)', v: u },
+              { n: 'Group (g)', v: g },
+              { n: 'Others (o)', v: o },
+            ]
+              .map(({ n, v }) => {
+                const parts = [(v & 4) ? 'r(4)' : '-(0)', (v & 2) ? 'w(2)' : '-(0)', (v & 1) ? 'x(1)' : '-(0)'].join(' + ');
+                return `${n}: ${parts} = ${v}`;
+              })
+              .join('  |  '),
+          },
+          {
+            label: `2) تفكيك الحقول السبعة في أمر ls -l (${chmod.symbolic})`,
+            detail: `الخانة 1 = نوع الملف (- عادي، d مجلد، l رابط) • 2–4 = Owner (${chmod.symbolic.slice(1, 4)}) • 5–7 = Group (${chmod.symbolic.slice(4, 7)}) • 8–10 = Others (${chmod.symbolic.slice(7, 10)}) • يليها عدد الروابط الصلبة، المالك، المجموعة، الحجم، التاريخ، والاسم.`,
+          },
+          {
+            label: '3) قواعد وراثة صلاحيات NTFS الأربع في الامتحان',
+            detail: '1) Move داخل نفس القرص (Same Volume) = يحتفظ الملف بصلاحياته الأصلية. 2) Move بين قرصين مختلفين = يرث صلاحيات المجلد الهدف (لأنه Copy ثم Delete). 3) Copy في أي مكان = يرث دائمًا صلاحيات المجلد الهدف. 4) Create ملف/مجلد جديد = يرث من المجلد الأب.',
+          },
+          {
+            label: '4) قاعدة الأولوية المطلقة (Precedence)',
+            detail: 'Explicit Deny (المنع الصريح) > Explicit Allow > Inherited Deny > Inherited Allow. لذلك أي Explicit Deny يتغلب على جميع أذونات Allow حتى لو كان المستخدم عضوًا في مجموعة لها Full Control.',
+          },
+        ]}
+      />
     </div>
   );
 }
@@ -434,6 +532,28 @@ function HashSaltLab() {
           ))}
         </div>
       </div>
+
+      <CyberStepsCard
+        title="خطوات التجزئة SHA-256 وSalting وHMAC وسياسة Windows لكلمات المرور"
+        steps={[
+          {
+            label: '1) لماذا تفشل التجزئة بدون Salt؟',
+            detail: `User A و User B يملكان نفس كلمة المرور "${pwd}" فينتجان نفس الهاش تمامًا (${rawHash.slice(0, 16)}…). المهاجم يلاحظ التطابق فورًا ويفكّها عبر Rainbow Tables المُحسَبة مسبقًا.`,
+          },
+          {
+            label: '2) خطوة إضافة CSPRNG Salt (التخزين الصحيح)',
+            detail: `نُولّد Salt عشوائيًا فريدًا لكل مستخدم ونُلحقه قبل التجزئة: H(salt || password). تُخزّن قاعدة البيانات الزوج (salt, hash) مثل (${saltA}, ${hashA.slice(0, 12)}…) للمستخدم A و (${saltB}, ${hashB.slice(0, 12)}…) للمستخدم B. عند الدخول نعيد نفس الحساب بالـ Salt المحفوظ ونقارن.`,
+          },
+          {
+            label: '3) معادلة HMAC-SHA256 (التحقق من السلامة + المصدر)',
+            detail: `HMAC(K, m) = H( (K' ⊕ opad) || H( (K' ⊕ ipad) || m ) ) حيث ipad = 0x36 (ثابت داخلي) و opad = 0x5C (ثابت خارجي). بدون المفتاح السري K لا يستطيع المهاجم تزوير التوقيع حتى لو عدّل الرسالة.`,
+          },
+          {
+            label: '4) ثوابت سياسة Windows / Lecture 9 في الامتحان',
+            detail: `الطول الأدنى ≥ 8 خانات (الحالة الحالية: ${pwd.length}) • تعقيد 3 من 4 فئات (كبيرة/صغيرة/أرقام/رموز) • Enforce Password History = 24 كلمة مرور سابقة • Account Lockout = 5 محاولات فاشلة ثم قفل لمدة 30 دقيقة.`,
+          },
+        ]}
+      />
     </div>
   );
 }
@@ -551,6 +671,38 @@ function FirewallSqliLab() {
           ))}
         </div>
       </div>
+
+      <CyberStepsCard
+        title="تتبع قرار جدار الحماية ZPF وخطوات إحباط حقن SQL"
+        steps={[
+          {
+            label: `1) فحص نفس المنطقة (Same Zone?): ${src.toUpperCase()} → ${dst.toUpperCase()}`,
+            detail: src === dst
+              ? 'المرور داخل نفس المنطقة مسموح افتراضيًا دون الحاجة إلى Zone-Pair.'
+              : 'مناطق مختلفة ⇒ يجب وجود Zone-Pair صريح ومفعّل بين المصدر والوجهة، وإلا فالقاعدة الافتراضية هي Drop.',
+          },
+          {
+            label: '2) فحص حماية الشبكة الداخلية (To Private?)',
+            detail: dst === 'private' && src !== 'private'
+              ? 'الدخول المباشر من Public/DMZ إلى Private ممنوع أمنيًا إلا إذا كان ردًا على اتصال بدأ من داخل Private ومُسجلًا في جدول الحالة (Stateful Table).'
+              : 'الاتجاه ليس دخولًا خارجيًا جديدًا إلى Private ⇒ ننتقل لفحص المنفذ والسياسة.',
+          },
+          {
+            label: `3) فحص المنفذ والسياسة: Port ${port} | Action = ${action.toUpperCase()}`,
+            detail: action === 'inspect'
+              ? 'Inspect (Stateful): يفحص الحزمة، يسجل الجلسة في جدول الحالة، ويسمح تلقائيًا بعودة الرد المطابق لنفس الجلسة.'
+              : action === 'pass'
+              ? 'Pass (Stateless/One-way): يمرر الحزمة في اتجاه واحد فقط ولا يُنشئ حالة لعودة الرد (يلزم Zone-Pair عكسي).'
+              : `Drop: تُرفض الحزمة فورًا وتسقط بصمت. القرار النهائي للحالة الحالية: ${fw.badge}.`,
+          },
+          {
+            label: `4) مقارنة SQL Injection (${sqliMode === 'vulnerable' ? 'الوضع الضعيف' : 'الوضع الآمن'})`,
+            detail: sqliMode === 'vulnerable'
+              ? 'في String Concatenation تُدمج مدخلات المستخدم كجزء من أمر SQL، فيُحوّل الشرط إلى قيمة صحيحة دائمًا (OR 1=1) ويُتجاهل التحقق من كلمة المرور.'
+              : 'في Parameterized SQL / Stored Procedure يُجمَّد هيكل الاستعلام أولًا ثم تُمرر القيمة كبيانات نصية فقط (Data)، فلا يمكن للمدخلات تغيير منطق الاستعلام مهما احتوت على علامات اقتباس أو تعليقات (--).',
+          },
+        ]}
+      />
     </div>
   );
 }
@@ -629,6 +781,30 @@ function RiskCloudLab() {
           })}
         </div>
       </div>
+
+      <CyberStepsCard
+        title="خطوات تقييم المخاطر (Risk = P × I) وفهم انتقال المسؤولية السحابية"
+        steps={[
+          {
+            label: `1) حساب درجة الخطر الحالية: P × I = ${prob} × ${impact} = ${risk.score}`,
+            detail: `الاحتمالية (Likelihood/Probability) = ${prob} من 5 × الأثر (Impact) = ${impact} من 5 = ${risk.score} من 25 ⇒ التصنيف: ${risk.labelAr}.`,
+          },
+          {
+            label: '2) جدول العتبات القياسي لتصنيف المخاطر',
+            detail: '1–4: منخفض (Low — قبول أو مراقبة) • 5–9: متوسط (Medium — ضوابط تخفيف) • 10–16: عالٍ (High — أولوية معالجة سريعة) • 17–25: حرج (Critical — إجراء فوري وإيقاف الخطر أو نقله).',
+          },
+          {
+            label: `3) انتقال المسؤولية في نموذج ${cloud.toUpperCase()}`,
+            detail: cloud === 'onprem'
+              ? 'On-Premises: العميل مسؤول بالكامل عن كل الطبقات من الفيزياء والشبكة حتى البيانات والحسابات.'
+              : cloud === 'iaas'
+              ? 'IaaS: المزود يتولى البنية الفيزيائية والخوادم والـ Hypervisor، بينما يتحمل العميل نظام التشغيل والتحديثات والتطبيق والبيانات.'
+              : cloud === 'paas'
+              ? 'PaaS: المزود يتولى حتى نظام التشغيل وبيئة التشغيل (Runtime)، ويبقى العميل مسؤولًا عن كود التطبيق وإعداداته والبيانات والهويات.'
+              : 'SaaS: المزود يدير كل الطبقات التقنية تقريبًا، لكن مسؤولية البيانات والهويات وتصنيف الصلاحيات (Access Control) تبقى دائمًا على عاتق العميل!',
+          },
+        ]}
+      />
     </div>
   );
 }
@@ -644,5 +820,24 @@ function NumField({ label, value, onChange }: { label: string; value: number; on
         className="w-full h-10 px-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] font-mono-num text-[14px] font-bold"
       />
     </label>
+  );
+}
+
+function CyberStepsCard({ title, steps }: { title: string; steps: { label: string; detail: string }[] }) {
+  return (
+    <div className="bento-card rounded-3xl p-5 space-y-3 md:col-span-2">
+      <h3 className="text-[14.5px] font-bold flex items-center gap-2">
+        <span className="w-2 h-2 rounded-full bg-[var(--pastel-sky-accent)]" />
+        <span>{title}</span>
+      </h3>
+      <div className="space-y-2">
+        {steps.map((s, i) => (
+          <div key={i} className="bento-subcard rounded-2xl px-4 py-3 space-y-1 text-[12.5px] leading-relaxed">
+            <div className="font-bold text-[var(--text-primary)]">{s.label}</div>
+            <div className="text-[var(--text-muted)] font-mono-num break-words">{s.detail}</div>
+          </div>
+        ))}
+      </div>
+    </div>
   );
 }
